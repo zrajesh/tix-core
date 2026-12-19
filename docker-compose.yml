@@ -1,0 +1,161 @@
+name: tix-core
+
+# Local development infrastructure.
+# Secrets are read from the root .env file (copy .env.example -> .env).
+# Ports are bound to 127.0.0.1 so nothing is exposed on your network.
+#
+#   docker compose up -d                    # core infra
+#   docker compose --profile tools up -d    # + Kafka UI, Kibana, pgAdmin
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tix-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      # One database per service (database-per-service pattern)
+      POSTGRES_MULTIPLE_DATABASES: user_service_db,admin_service_db,inventory_service_db,booking_service_db,payment_service_db
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [tix-network]
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: tix-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks: [tix-network]
+
+  # Kafka in KRaft mode (no ZooKeeper; ZooKeeper was removed in Kafka 4.x)
+  kafka:
+    image: apache/kafka:4.1.0
+    container_name: tix-kafka
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9094:9094"   # host access: localhost:9094
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # create topics explicitly
+      KAFKA_NUM_PARTITIONS: 3
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks: [tix-network]
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    container_name: tix-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      # Local dev only. Enable security before running anywhere shared.
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks: [tix-network]
+
+  # ---------- Optional dev tools: docker compose --profile tools up -d ----------
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    container_name: tix-kafka-ui
+    profiles: [tools]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: tix-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    networks: [tix-network]
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.19.0
+    container_name: tix-kibana
+    profiles: [tools]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5601:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    networks: [tix-network]
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: tix-pgadmin
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:?set PGADMIN_EMAIL in .env}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:8081:80"
+    networks: [tix-network]
+
+  # Application services get added here as you build them, e.g.:
+  # user-service:
+  #   build: ./user-service
+  #   env_file: ./user-service/.env
+  #   depends_on:
+  #     postgres: { condition: service_healthy }
+  #     redis:    { condition: service_healthy }
+  #     kafka:    { condition: service_healthy }
+  #   networks: [tix-network]
+
+volumes:
+  postgres_data:
+  redis_data:
+  kafka_data:
+  es_data:
+
+networks:
+  tix-network:
+    driver: bridge
