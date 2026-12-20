@@ -256,7 +256,7 @@ services:
       KAFKA_BROKER: kafka:9092
       KAFKA_CLIENT_ID: payment-service
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
-      PAYMENT_GATEWAY: razorpay
+      PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-razorpay}
     ports:
       - "127.0.0.1:4006:4006"
     depends_on:

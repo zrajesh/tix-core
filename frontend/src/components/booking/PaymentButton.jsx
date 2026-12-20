@@ -37,7 +37,7 @@ export default function PaymentButton({ passengers, scheduleId, seatIds, disable
         return;
       }
 
-      await loadRazorpayScript();
+      if (paymentOrder.keyId !== 'mock') await loadRazorpayScript();
 
       openRazorpayCheckout({
         keyId: paymentOrder.keyId,

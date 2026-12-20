@@ -79,7 +79,7 @@ const createPaymentOrder = async (bookingId, amount, userId, idempotencyKey) => 
                currency: paymentOrder.currency,
                status: paymentOrder.status,
                gatewayProvider: paymentOrder.gatewayProvider,
-               keyId: config.RAZORPAY_KEY_ID,
+               keyId: config.PAYMENT_GATEWAY === 'mock' ? 'mock' : config.RAZORPAY_KEY_ID,
           };
      });
 };

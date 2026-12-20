@@ -25,6 +25,13 @@ function getGateway() {
                );
                break;
 
+          // Local development only: no external calls, no money moves
+          case 'mock': {
+               const MockGateway = require('./mock.gateway');
+               gatewayInstance = new MockGateway();
+               break;
+          }
+
           // Future gateways:
           // case 'stripe':
           //      gatewayInstance = new StripeGateway(config.STRIPE_KEY, ...);
