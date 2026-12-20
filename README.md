@@ -27,43 +27,41 @@ An IRCTC-style railway ticketing backend built as event-driven Node.js microserv
 ## Layout
 
 ```
-<service>/
+api-gateway/          # routing, JWT auth, rate limiting, circuit breakers
+user-service/  admin-service/  inventory-service/  booking-service/
+payment-service/  search-service/  notification-service/
   src/
-    index.js        # entry point
-    config/         # env, db, redis, kafka clients
-    routes/         # HTTP route definitions
-    controllers/    # request/response handling only
-    services/       # business logic
-    repositories/   # data access (DB services only)
-    middlewares/
-    kafka/          # producers / consumers
-    utils/
-  prisma/           # schema + migrations (DB services only)
+    index.js          # entry point
+    config/           # env, logger, prisma, redis, kafka clients
+    routes/  controllers/  services/  middlewares/  utils/
+    kafka/            # producers / consumers
+  prisma/             # schema + migrations (DB services only)
   Dockerfile
   .env.example
-shared/             # cross-service constants and utilities
-scripts/            # dev scripts (DB init, seeding)
-docs/               # design notes: HLD, LLD, API contracts, event schemas
+frontend/             # React + Vite + Tailwind client (port 3000)
+shared/               # Kafka topics, DLQ handler, shared errors
+scripts/              # DB init, inventory backfill
 ```
-
-Layers depend inward: `routes → controllers → services → repositories`.
 
 ## Getting started
 
 ```bash
-# 1. Infra secrets
-cp .env.example .env               # then edit the values
+# 1. Root env (compose secrets + shared INTERNAL_SERVICE_KEY)
+cp .env.example .env                       # then edit the values
 
-# 2. Start infrastructure
-docker compose up -d               # Postgres, Redis, Kafka, Elasticsearch
-docker compose --profile tools up -d   # optional: Kafka UI, Kibana, pgAdmin
+# 2. Per-service env
+cp user-service/.env.example user-service/.env   # repeat for every service + frontend
 
-# 3. Per-service env
-cp user-service/.env.example user-service/.env   # repeat per service
+# 3. Start everything (infra + all 8 services)
+docker compose up -d --build
+docker compose --profile tools up -d       # optional: Kafka UI, Kibana, pgAdmin
 
-# 4. Run a service
-cd user-service && npm install && npm run dev
+# 4. Frontend
+cd frontend && npm install && npm run dev  # http://localhost:3000
 ```
+
+Services run inside Docker on the compose network (Kafka at `kafka:9092`).
+All client traffic goes through the gateway: `http://localhost:4000/api/...`
 
 ### Local endpoints
 
@@ -77,19 +75,10 @@ cd user-service && npm install && npm run dev
 | Kibana | http://localhost:5601 |
 | pgAdmin | http://localhost:8081 |
 
-## Roadmap
+## Keys you need
 
-- [ ] Redis connection (singleton)
-- [ ] Signup with OTP
-- [ ] Login and refresh-token rotation
-- [ ] Google authentication
-- [ ] Kafka: user-service → notification-service
-- [ ] API gateway
-- [ ] Admin catalog events → Kafka
-- [ ] Index and search in Elasticsearch
-- [ ] Inventory initialisation
-- [ ] Booking: SAGA, idempotency, distributed locking
-- [ ] Inventory: lock, unlock and confirm seats with row-level locks
-- [ ] Payments: adapter pattern, multiple gateways
-- [ ] Payment events with optimistic concurrency control
-- [ ] Booking cancellation
+| Service | Keys | Where |
+|---|---|---|
+| user-service | Gmail OAuth (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`) | Google Cloud console |
+| payment-service | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (test mode) | Razorpay dashboard |
+| notification-service | `SENDGRID_API_KEY`, verified `MAIL_SEND` sender | SendGrid |

@@ -67,7 +67,7 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # create topics explicitly
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_NUM_PARTITIONS: 3
     volumes:
       - kafka_data:/var/lib/kafka/data
@@ -140,15 +140,184 @@ services:
       - "127.0.0.1:8081:80"
     networks: [tix-network]
 
-  # Application services get added here as you build them, e.g.:
-  # user-service:
-  #   build: ./user-service
-  #   env_file: ./user-service/.env
-  #   depends_on:
-  #     postgres: { condition: service_healthy }
-  #     redis:    { condition: service_healthy }
-  #     kafka:    { condition: service_healthy }
-  #   networks: [tix-network]
+  # ---------- Application services ----------
+  user-service:
+    build:
+      context: .
+      dockerfile: ./user-service/Dockerfile
+    container_name: user-service
+    restart: always
+    env_file:
+      - ./user-service/.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/user_service_db
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      KAFKA_BROKER: kafka:9092
+    ports:
+      - "127.0.0.1:4001:4001"
+    depends_on:
+      - postgres
+      - redis
+      - kafka
+    networks: [tix-network]
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: ./notification-service/Dockerfile
+    container_name: notification-service
+    restart: always
+    env_file:
+      - ./notification-service/.env
+    environment:
+      NODE_ENV: production
+      KAFKA_BROKER: kafka:9092
+    depends_on:
+      - kafka
+    networks: [tix-network]
+
+  search-service:
+    build:
+      context: .
+      dockerfile: ./search-service/Dockerfile
+    container_name: search-service
+    restart: always
+    env_file:
+      - ./search-service/.env
+    environment:
+      PORT: 4002
+      NODE_ENV: production
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: ""
+      ELASTICSEARCH_PASSWORD: ""
+      KAFKA_BROKER: kafka:9092
+      ES_RECREATE_INDICES: "false"
+    ports:
+      - "127.0.0.1:4002:4002"
+    depends_on:
+      - elasticsearch
+      - kafka
+    networks: [tix-network]
+
+  admin-service:
+    build:
+      context: .
+      dockerfile: ./admin-service/Dockerfile
+    container_name: admin-service
+    restart: always
+    env_file:
+      - ./admin-service/.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/admin_service_db
+      KAFKA_BROKER: kafka:9092
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+    ports:
+      - "127.0.0.1:4003:4003"
+    depends_on:
+      - postgres
+      - kafka
+    networks: [tix-network]
+
+  inventory-service:
+    build:
+      context: .
+      dockerfile: ./inventory-service/Dockerfile
+    container_name: inventory-service
+    restart: always
+    env_file:
+      - ./inventory-service/.env
+    environment:
+      PORT: 4007
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/inventory_service_db
+      KAFKA_BROKER: kafka:9092
+      KAFKA_CLIENT_ID: inventory-service
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    ports:
+      - "127.0.0.1:4007:4007"
+    depends_on:
+      - postgres
+      - redis
+      - kafka
+    networks: [tix-network]
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: ./payment-service/Dockerfile
+    container_name: payment-service
+    restart: always
+    env_file:
+      - ./payment-service/.env
+    environment:
+      PORT: 4006
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/payment_service_db
+      KAFKA_BROKER: kafka:9092
+      KAFKA_CLIENT_ID: payment-service
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+      PAYMENT_GATEWAY: razorpay
+    ports:
+      - "127.0.0.1:4006:4006"
+    depends_on:
+      - postgres
+      - kafka
+    networks: [tix-network]
+
+  booking-service:
+    build:
+      context: .
+      dockerfile: ./booking-service/Dockerfile
+    container_name: booking-service
+    restart: always
+    env_file:
+      - ./booking-service/.env
+    environment:
+      PORT: 4005
+      NODE_ENV: production
+      ALLOWED_ORIGINS: http://localhost:3000
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/booking_service_db
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      KAFKA_BROKER: kafka:9092
+      KAFKA_CLIENT_ID: booking-service
+      USER_SERVICE_URL: http://user-service:4001
+      ADMIN_SERVICE_URL: http://admin-service:4003
+      INVENTORY_SERVICE_URL: http://inventory-service:4007
+      PAYMENT_SERVICE_URL: http://payment-service:4006
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY}
+    ports:
+      - "127.0.0.1:4005:4005"
+    depends_on:
+      - postgres
+      - redis
+      - kafka
+      - user-service
+      - admin-service
+      - inventory-service
+      - payment-service
+    networks: [tix-network]
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    restart: always
+    env_file:
+      - ./api-gateway/.env
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      USER_SERVICE_URL: http://user-service:4001
+      SEARCH_SERVICE_URL: http://search-service:4002
+      ADMIN_SERVICE_URL: http://admin-service:4003
+      NOTIFICATION_SERVICE_URL: http://notification-service:4004
+      BOOKING_SERVICE_URL: http://booking-service:4005
+      PAYMENT_SERVICE_URL: http://payment-service:4006
+      INVENTORY_SERVICE_URL: http://inventory-service:4007
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      - user-service
+      - redis
+    networks: [tix-network]
 
 volumes:
   postgres_data:
