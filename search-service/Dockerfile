@@ -1,9 +1,15 @@
-FROM node:26-alpine
+FROM node:20-alpine
+
 WORKDIR /app
-ENV NODE_ENV=production
-COPY package*.json ./
+
+COPY search-service/package*.json ./
+
 RUN npm ci --omit=dev
-COPY . .
-USER node
+
+COPY search-service/src ./src
+
+COPY shared /shared
+
 EXPOSE 4002
-CMD ["node", "src/index.js"]
+
+CMD ["npm", "start"]
