@@ -1,9 +1,18 @@
-FROM node:26-alpine
+FROM node:20-alpine
+
 WORKDIR /app
-ENV NODE_ENV=production
-COPY package*.json ./
-RUN npm ci --omit=dev
-COPY . .
-USER node
+
+COPY payment-service/package*.json ./
+
+RUN npm ci
+
+COPY payment-service/prisma ./prisma
+COPY payment-service/prisma.config.ts ./
+COPY payment-service/src ./src
+COPY shared ./shared
+
+RUN npx prisma generate
+
 EXPOSE 4006
-CMD ["node", "src/index.js"]
+
+CMD ["npm", "start"]
