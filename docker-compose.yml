@@ -19,7 +19,7 @@ services:
       # One database per service (database-per-service pattern)
       POSTGRES_MULTIPLE_DATABASES: user_service_db,admin_service_db,inventory_service_db,booking_service_db,payment_service_db
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro

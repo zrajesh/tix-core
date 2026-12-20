@@ -69,7 +69,7 @@ cd user-service && npm install && npm run dev
 
 | Tool | URL |
 |---|---|
-| Postgres | `localhost:5432` |
+| Postgres | `localhost:5433` (set `POSTGRES_HOST_PORT` to change) |
 | Redis | `localhost:6379` |
 | Kafka (from host) | `localhost:9094` |
 | Elasticsearch | http://localhost:9200 |
